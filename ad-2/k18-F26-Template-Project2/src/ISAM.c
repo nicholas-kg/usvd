@@ -53,9 +53,8 @@ ISAM_ErrorCode ISAM_CreateIndex(const char *fileName, const chat *attrName,const
     if (!info) return ISAM_ERROR;
     //Check if the file we want to base the index on exists
     if(CALL_BF(BF_CreateFile(fileName)) == BF_OK){//This should return an error since file must exist
-        fprintf(stderr, "Error. File the index is supposed to be based on doesn't exist\n");
         CALL_BF(BF_DestroyFile(fileName)); //destroy file 
-        return ISAM_ERROR;
+        return ISAM_ENOFILE;
     }
     char newname[256];
     strcpy(newname, fileName);
@@ -73,7 +72,7 @@ ISAM_ErrorCode ISAM_CreateIndex(const char *fileName, const chat *attrName,const
     //Metadata initialization (Read more in ISAM.h)
     strncpy(info->fileName, newname, sizeof(info->fileName) - 1);
     info->fileName[sizeof(info->fileName) - 1] = '\0';
-    info->filetype = "ISAM file";
+    info->filetype = "ISAM_file";
     strncpy(info->attr, attrName, sizeof(info->attr) - 1);
     info->attrlen = attrLen;
     //Calculate max possible entries in an isam block 
@@ -90,4 +89,64 @@ ISAM_ErrorCode ISAM_CreateIndex(const char *fileName, const chat *attrName,const
     CALL_BF(BF_CloseFile(fileDesc));
     free(info);
     return ISAM_OK;
+}
+
+//Destroy an ISAM index file. This can't be done if the file is still open 
+ISAM_ErrorCode ISAM_DestroyIndex(const char *InexFileName){
+    ISAM_info* metadata = malloc(sizeof(ISAM_info));
+    //Check if the file is open. If yes->ISAM_Error
+    for (int i = 0; i < BF_MAX_OPEN_FILES; i++){
+        if (!metadata) return ISAM_ERROR;
+        if (!openIndexfiles[i]) continue;
+        char* mdata = BF_Block_GetData(openIndexfiles[i]);
+        memcpy(metadata, mdata, sizeof(ISAM_info));
+        if (strcmp(metadata->fileName, InexFileName) == 0){
+            return ISAM_EOPEN;
+        }   
+    }
+    free(metadata);
+    CALL_BF(BF_DestroyFile(IndexFileName));     
+}
+
+/*
+Οpen requested file and check if it really is an ISAM 
+indexing file. If file is already open return ISAM_EOPEN
+else add it to the open index array and pin it till file closes
+*/
+ISAM_ErrorCode ISAM_OpenIndexFile(const char *IndexFileName, int *IndexFileDesc){
+	if(openCount >= BF_MAX_OPEN_FILES) return ISAM_ERROR;
+    HP_info* metadata = malloc(sizeof(ISAM_info));
+	BF_Block* first = NULL;
+  	BF_Block_Init(&first);
+    //Check if file is already open
+    for (int i = 0; i < BF_MAX_OPEN_FILES; i++){
+        if (openIndexFiles[i]==NULL) continue;
+        char* data = BF_Block_GetData(openIndexFiles[i]);
+        memcpy(metadata, data, sizeof(ISAM_info));
+        if (strcmp(metadata->fileName, fileName) == 0){
+            free(metadata);
+            return HP_EOPEN;//file is open
+        } 
+    }
+	CALL_BF(BF_OpenFile(fileName, fileDesc));
+	if(BF_GetBlock(*fileDesc, 0,first)!=BF_OK){
+        BF_Block_Destroy(&first);
+        BF_CloseFile(*fileDesc);
+        free(metadata);
+        return ISAM_ERROR;
+    }
+    //Read and check metadata 
+  	char* mdata = BF_Block_GetData(first);
+	memcpy(metadata, mdata, sizeof(ISAM_info));
+  	if (strcmp(metadata->filetype, "ISAM_file") != 0){
+        BF_Block_Destroy(&first);
+		BF_CloseFile(*fileDesc);
+        free(metadata);
+		return ISAM_ERROR;
+	}
+    //Add file to the open index array
+    openIndexFiles[*fileDesc] = first;
+	openCount++;
+    free(metadata);
+    return HP_OK;
 }
