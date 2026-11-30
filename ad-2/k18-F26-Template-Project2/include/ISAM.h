@@ -49,6 +49,12 @@ ISAM_ErrorCode ISAM_CreateIndex(const char *fileName, const chat *attrName,const
 */
 ISAM_ErrorCode ISAM_DestroyIndex(const char *InexFileName);
 
-
+/*
+Η συνάρτηση ISAM_OpenIndexFile ανοίγει το αρχείο με όνομα IndexFileName και διαβάζει από το πρώτο μπλοκ μετα-πληροφορίες
+για το εν λόγω αρχείο. Η συνάρτηση επιστρέφει στην μεταβλητή ΙndexFileDesc τον
+αναγνωριστικό αριθμό ανοίγματος αρχείου, όπως αυτός επιστράφηκε από το επίπεδο
+διαχείρισης μπλοκ.
+*/
+ISAM_ErrorCode ISAM_OpenIndexFile(const char *IndexFileName, int *IndexFileDesc);
 
 #endif
