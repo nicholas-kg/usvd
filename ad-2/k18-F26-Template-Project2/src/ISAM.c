@@ -125,7 +125,7 @@ ISAM_ErrorCode ISAM_OpenIndexFile(const char *IndexFileName, int *IndexFileDesc)
         memcpy(metadata, data, sizeof(ISAM_info));
         if (strcmp(metadata->fileName, fileName) == 0){
             free(metadata);
-            return HP_EOPEN;//file is open
+            return ISAM_EOPEN;//file is open
         } 
     }
 	CALL_BF(BF_OpenFile(fileName, fileDesc));
@@ -148,5 +148,58 @@ ISAM_ErrorCode ISAM_OpenIndexFile(const char *IndexFileName, int *IndexFileDesc)
     openIndexFiles[*fileDesc] = first;
 	openCount++;
     free(metadata);
-    return HP_OK;
+    return ISAM_OK;
+}
+
+ISAM_ErrorCode ISAM_SortAscending(int IndexFileDesc){
+    //Sanity checks
+    if (!openIndexFiles[IndexFileDesc]){
+        return ISAM_ERROR;
+    }
+    ISAM_info* metadata = malloc(sizeof(ISAM_info));
+    char* data = BF_Block_GetData(openIndexFiles[IndexFileDesc]);
+    memcpy(metadata, data, sizeof(ISAM_info));
+    if (strcmp(metadata->filetype, "ISAM_file") != 0){
+        free(metadata);
+        return ISAM_ETYPE;//file open is not ISAM file.
+    } 
+    if(metadata->Sorted == 1){
+        return ISAM_OK;
+    }
+    if(metadata->entries == 0){
+        return ISAM_EOF;
+    }
+    //If available blocks are more or the same as 
+    //the blocks in the file just sort the whole file in main mem
+    //Else sort externally
+    if(metadata->datablocks <= ISAM_BUFFERS_FOR_SORTING){
+        char** data = malloc(metadata->datablocks*sizeof(char*));
+        BF_Block** blocks = malloc(metadata->datablocks*sizeof(BF_Block*));
+        //Get all blocks and their data
+        for (int i = 0; i < metadata->datablocks; i++){
+            blocks[i] = BF_Block_Init(&block[i]);
+            data[i] = BF_Block_GetData(blocks[i]);
+        }
+        //In place sorting 
+        for (int i = 0; i < metadata->entries; i++){
+            //Allocate a tmp variable and use memcpy
+
+            //curr = entriy at position j
+            //j = data[i / metadata->entries_per_block] + i % metadata->entries_per_block*sizeof(ISAM_entry)
+
+            //m = j-1
+            //implement insertion sort 
+            //Put curr in position j+1
+
+            
+        }
+        //Unpin/setdirty/destroy local instances of blocks
+        free(data);
+        free(blocks);
+    }
+    else{//External sorting
+
+    }
+    free(metadata);
+    return ISAM_OK;
 }

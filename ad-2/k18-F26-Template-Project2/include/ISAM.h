@@ -10,8 +10,9 @@ typedef enum{
     ISAM_ERROR,
     ISAM_EOVAL, 
     ISAM_EOF,
-    ISAM_EOPEN,
-    ISAM_ENOFILE
+    ISAM_EOPEN,//File is already open
+    ISAM_ENOFILE,//File doesn't exist
+    ISAM_ETYPE//File open is not isam file 
 } ISAM_ErrorCode ;
 
 typedef struct{
@@ -56,5 +57,13 @@ ISAM_ErrorCode ISAM_DestroyIndex(const char *InexFileName);
 διαχείρισης μπλοκ.
 */
 ISAM_ErrorCode ISAM_OpenIndexFile(const char *IndexFileName, int *IndexFileDesc);
+
+/*
+Αν τα περιεχόμενα του ευρετηρίου με περιγραφέα IndexFileDesc δεν είναι
+ταξινομημένα, η συνάρτηση ISAM_SortAscending αναδιατάσσει όλες τις καταχωρήσεις
+που διαθέτει το αρχείο σε ανιούσα τάξη ακολουθώντας είτε απλό αριθμητικό η άλφααριθμητικό τρόπο ανάλογα με το attribute που έχει χρησιμοποιηθεί στο ορισμό του
+αρχείου. Η διαδικασία αυτή γίνεται μέσω external sorting.
+*/
+ISAM_ErrorCode ISAM_SortAscending(int IndexFileDesc);   
 
 #endif
