@@ -7,7 +7,7 @@
 #include "block_records.h"
 #include "hp_file.h"
 #include "record.h"
-
+#include "ISAM.h"
 /* Βοηθητικό macro: καλεί μια συνάρτηση του επιπέδου BF και, σε περίπτωση
    σφάλματος, εκτυπώνει την περιγραφή του και επιστρέφει HP_ERROR */
 #define CALL_BF(call)         \
@@ -30,7 +30,7 @@ static BF_Block *openIsamFiles[BF_MAX_OPEN_FILES] = {NULL};
 Creates an index file based on the data file (heap file)
 with name filename based on the given attribute 
 */
-ISAM_ErrorCode ISAM_CreateIndex(const char *fileName, const chat *attrName,const int attrLen){
+ISAM_ErrorCode ISAM_CreateIndex(const char *fileName, const char *attrName,const int attrLen){
     //Sanity Checks for argument values
     if ((strcmp(attrName, "id") != 0) && 
         (strcmp(attrName, "firstname") != 0) &&
@@ -148,6 +148,70 @@ ISAM_ErrorCode ISAM_OpenIndexFile(const char *IndexFileName, int *IndexFileDesc)
     openIndexFiles[*fileDesc] = first;
 	openCount++;
     free(metadata);
+    return ISAM_OK;
+}
+
+ISAM_ErrorCode  ISAM_InsertEntry(int IndexFileDesc, void *entryValue, void *entryBlockID){
+    if(openCount>BF_MAX_OPEN_FILES || openIsamFiles[IndexFileDesc]==NULL) return ISAM_ERROR;
+    if(entryValue == NULL || entryBlockID == NULL) return ISAM_ERROR;
+
+    BF_Block *mdata = openIsamFiles[IndexFileDesc];
+    ISAM_info *info = (ISAM_info *)BF_Block_GetData(mdata);
+    
+    if(info->Sorted){
+        return ISAM_ERROR;
+    }
+
+    BF_Block *target_block =NULL;
+    BF_Block_Init(&target_block);
+
+    int blocks_num = 0;
+    if (BF_GetBlockCounter(IndexFileDesc, &blocks_num) != BF_OK) {
+        BF_Block_Destroy(&target_block);
+        return ISAM_ERROR;
+    }
+
+    int records_in_block = 0;
+    int is_new_block = 0;
+    int entry_size = info->attrlen + sizeof(int);
+
+    if(blocks_num == 1){
+        CALL_BF(BF_AllocateBlock(fileDesc, target_block));
+        records_in_block = 0;
+        is_new_block = 1;
+    }else{
+        char* data = BF_Block_GetData(target_block);
+        int* counter = (int*)(data+sizeof(Record)*RECORDS_PER_BLOCK);
+        records_in_block = *counter;
+
+        if(records_in_block >= info->entries_per_block){
+            CALL_BF(BF_UnpinBlock(target_block));
+            CALL_BF(BF_AllocateBlock(fileDesc,target_block));
+            records_in_block = 0;
+            is_new_block = 1;
+        }
+
+    }
+    char *data = BF_Block_GetData(target_block);
+    int offset = entry_size * records_in_block ;
+    memcpy(data+offset,entryValue,info->attrlen);
+    memcpy(data+offset+info->attrlen,entryBlockID,sizeof(int));
+
+    records_in_block++;
+    int *counter = (int *)(data + entry_size * info->entries_per_block);
+    *counter = records_in_block;
+
+    BF_Block_SetDirty(target_block);
+    BF_UnpinBlock(target_block);
+    BF_Block_Destroy(&target_block);
+
+    info->entries++;
+    if (is_new_block) {
+        info->datablocks++;
+        info->lastBlockID++;
+    }
+
+    BF_Block_SetDirty(openIsamFiles[IndexFileDesc]);
     return ISAM_OK;
 }
 

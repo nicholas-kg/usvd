@@ -1,5 +1,5 @@
-#ifndef HP_FILE_H
-#define HP_FILE_H
+#ifndef ISAM_H
+#define ISAM_H
 
 #include "record.h"
 
@@ -24,10 +24,11 @@ typedef struct{
     int entries;
     int datablocks;
 
-    int Sorted //Logical variable 
+    int Sorted; //Logical variable 
 
     int indexblocks;// # of Second level isam blocks
     int firstindexblock;//Id of first second level isam block
+    int lastBlockID;
     //Would need metadata for iterator too
     //Do it as you write iterator
 } ISAM_info;
@@ -41,7 +42,7 @@ typedef struct{
 αρχείου με τα δεδομένα και το όνομα του attribute πάνω στο οποίο θα δημιουργηθεί το
 .isam index-file
 */
-ISAM_ErrorCode ISAM_CreateIndex(const char *fileName, const chat *attrName,const int attrLen);
+ISAM_ErrorCode ISAM_CreateIndex(const char *fileName, const char *attrName,const int attrLen);
 
 /*
 Η συνάρτηση ISAM_DestroyIndex διαγράφει από το σύστημα αρχείων την οντότητα
