@@ -13,6 +13,7 @@ typedef enum{
     ISAM_EOPEN,//File is already open
     ISAM_ENOFILE,//File doesn't exist
     ISAM_ETYPE//File open is not isam file 
+    ISAM_ENOMEM//memory allocation failed
 } ISAM_ErrorCode ;
 
 typedef struct{
@@ -33,7 +34,14 @@ typedef struct{
     //Do it as you write iterator
 } ISAM_info;
 
-/*Put function prototypes here*/
+typedef struct{
+    int filedesc;
+    int entries;
+    int blocks;
+    char name[256];
+} Run;
+
+/*Function prototypes here*/
 
 /*
 Η συνάρτηση ISAM_CreateIndex χρησιμοποιείται για τη δημιουργία και κατάλληλη
@@ -60,11 +68,42 @@ ISAM_ErrorCode ISAM_DestroyIndex(const char *InexFileName);
 ISAM_ErrorCode ISAM_OpenIndexFile(const char *IndexFileName, int *IndexFileDesc);
 
 /*
+Η συνάρτηση ISAM_InsertEntry χρησιμοποιείται για την εισαγωγή μίας εγγραφής
+στο αρχείο δεικτοδότησης. Η εγγραφή προστίθεται στο τέλος του
+αρχείου, μετά την τρέχουσα τελευταία καταχώρηση. Αν το ευρετήριο έχει ήδη ταξινομηθεί με την
+ISAM_SortAscending (παρουσιάζεται πιο κάτω), η ISAM_InsertEntry δεν εισάγει την
+καταχώρηση και επιστρέφει ISAM_ERROR.
+*/
+ISAM_ErrorCode ISAM_InsertEntry(int IndexFileDesc, void *entryValue, void *entryBlockID);
+
+/*
 Αν τα περιεχόμενα του ευρετηρίου με περιγραφέα IndexFileDesc δεν είναι
 ταξινομημένα, η συνάρτηση ISAM_SortAscending αναδιατάσσει όλες τις καταχωρήσεις
 που διαθέτει το αρχείο σε ανιούσα τάξη ακολουθώντας είτε απλό αριθμητικό η άλφααριθμητικό τρόπο ανάλογα με το attribute που έχει χρησιμοποιηθεί στο ορισμό του
 αρχείου. Η διαδικασία αυτή γίνεται μέσω external sorting.
 */
-ISAM_ErrorCode ISAM_SortAscending(int IndexFileDesc);   
+ISAM_ErrorCode ISAM_SortAscending(int IndexFileDesc); 
 
+/*
+Η συνάρτηση ISAM_GetNextEntry χρησιμοποιείται για να επιστρέψει το επόμενο
+αριθμό μπλοκ στο αρχείο δεδομένων που προσδιορίζεται από κλειδί value σε
+συγκερασμό με την operation που παρέχεται. Οι διάφοροι τελεστές που μπορούν να δημιουργηθούν για
+να “ρωτήσουμε” το αρχείο δεικτοδότησης είναι οι εξής:
+(a) 1 ή EQUAL : το κλεδί του ISAM ειναι ίσο με value,
+(b) 2 ή LESS THAN: το κλειδί του ISAM είναι < value,
+(c) 3 ή GREATER THAN: το κλειδί του ISAM είναι > value.
+*/
+ISAM_ErrorCode ISAM_GetNextEntry(int IndexFileDesc,void *value, int operation, int *retBlokID);
+
+/*
+Η ISAM_PrintError βοηθά στην εκτύπωση σφαλμάτων που μπορεί να υπάρξουν στις
+κλήσεις συναρτήσεων του επιπέδου ISAM στο stderr.
+*/
+void ISAM_PrintError(char *ErrorString);
+
+/*
+Η συνάρτηση αυτή χρησιμοποιείται για να καταστρέψει οποιαδήποτε data-structure έχει
+υιοθετηθεί στο άνοιγμα του αρχείου-δεικτοδότησης και δεν χρειάζονται πια.
+*/
+void ISAM_Close();
 #endif
