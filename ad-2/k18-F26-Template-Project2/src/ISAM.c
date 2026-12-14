@@ -26,6 +26,7 @@ static int openCount = 0;
 //array that stores block 0 of every open file
 static BF_Block *openIsamFiles[BF_MAX_OPEN_FILES] = {NULL};
 
+static char isamLastError[256] = "No error";
 /*
 Creates an index file based on the data file (heap file)
 with name filename based on the given attribute 
@@ -37,14 +38,16 @@ ISAM_ErrorCode ISAM_CreateIndex(const char *fileName, const char *attrName,const
         (strcmp(attrName, "lastname") != 0) &&
         (strcmp(attrName, "postcode") != 0) &&
         (strcmp(attrName, "city") != 0)){
-        return ISAM_ERROR;
+            snprintf(isamLastError,sizeof(isamLastError),"Invalid arguments");
+            return ISAM_ERROR;
     }
     if ((strcmp(attrName, "id") == 0 && attrLen != sizeof(int)) ||
         (strcmp(attrName, "firstname") == 0 && attrLen != 25) ||
         (strcmp(attrName, "lastname") == 0 && attrLen != 20) ||
         (strcmp(attrName, "postcode") == 0 && attrLen != sizeof(int)) ||
         (strcmp(attrName, "city") == 0 && attrLen != 20)) {
-        return ISAM_ERROR;
+            snprintf(isamLastError,sizeof(isamLastError),"Invalid arguments");
+            return ISAM_ERROR;
     }
 
     int fileDesc;
@@ -54,6 +57,7 @@ ISAM_ErrorCode ISAM_CreateIndex(const char *fileName, const char *attrName,const
     //Check if the file we want to base the index on exists
     if(CALL_BF(BF_CreateFile(fileName)) == BF_OK){//This should return an error since file must exist
         CALL_BF(BF_DestroyFile(fileName)); //destroy file 
+        snprintf(isamLastError,sizeof(isamLastError),"File does not exist");
         return ISAM_ENOFILE;
     }
     char newname[256];
@@ -61,7 +65,7 @@ ISAM_ErrorCode ISAM_CreateIndex(const char *fileName, const char *attrName,const
     strcat(newname, "-");
     strcat(newname, attrName);
     strcat(newname, ".isam");
-	/*We don't add this to the openIndexfiles array since
+	/*We don't add this to the openIsamFiles array since
 	it will be closed in the end of this function*/
     CALL_BF(BF_CreateFile(newname));
     CALL_BF(BF_OpenFile(newname, &fileDesc));
@@ -72,7 +76,8 @@ ISAM_ErrorCode ISAM_CreateIndex(const char *fileName, const char *attrName,const
     //Metadata initialization (Read more in ISAM.h)
     strncpy(info->fileName, newname, sizeof(info->fileName) - 1);
     info->fileName[sizeof(info->fileName) - 1] = '\0';
-    info->filetype = "ISAM_file";
+    strncpy(info->filetype, "ISAM_file", sizeof(info->filetype) - 1);
+    info->filetype[sizeof(info->filetype) - 1] = '\0';
     strncpy(info->attr, attrName, sizeof(info->attr) - 1);
     info->attrlen = attrLen;
     //Calculate max possible entries in an isam block 
@@ -97,10 +102,11 @@ ISAM_ErrorCode ISAM_DestroyIndex(const char *InexFileName){
     //Check if the file is open. If yes->ISAM_Error
     for (int i = 0; i < BF_MAX_OPEN_FILES; i++){
         if (!metadata) return ISAM_ERROR;
-        if (!openIndexfiles[i]) continue;
-        char* mdata = BF_Block_GetData(openIndexfiles[i]);
+        if (!openIsamFiles[i]) continue;
+        char* mdata = BF_Block_GetData(openIsamFiles[i]);
         memcpy(metadata, mdata, sizeof(ISAM_info));
         if (strcmp(metadata->fileName, InexFileName) == 0){
+            snprintf(isamLastError,sizeof(isamLastError),"File is already open");
             return ISAM_EOPEN;
         }   
     }
@@ -120,18 +126,19 @@ ISAM_ErrorCode ISAM_OpenIndexFile(const char *IndexFileName, int *IndexFileDesc)
   	BF_Block_Init(&first);
     //Check if file is already open
     for (int i = 0; i < BF_MAX_OPEN_FILES; i++){
-        if (openIndexFiles[i]==NULL) continue;
-        char* data = BF_Block_GetData(openIndexFiles[i]);
+        if (openIsamFiles[i]==NULL) continue;
+        char* data = BF_Block_GetData(openIsamFiles[i]);
         memcpy(metadata, data, sizeof(ISAM_info));
-        if (strcmp(metadata->fileName, fileName) == 0){
+        if (strcmp(metadata->fileName, IndexFileName) == 0){
             free(metadata);
+            snprintf(isamLastError,sizeof(isamLastError),"File is already open");
             return ISAM_EOPEN;//file is open
         } 
     }
-	CALL_BF(BF_OpenFile(fileName, fileDesc));
-	if(BF_GetBlock(*fileDesc, 0,first)!=BF_OK){
+	CALL_BF(BF_OpenFile(IndexFileName, IndexFileDesc));
+	if(BF_GetBlock(*IndexFileDesc, 0,first)!=BF_OK){
         BF_Block_Destroy(&first);
-        BF_CloseFile(*fileDesc);
+        BF_CloseFile(*IndexFileDesc);
         free(metadata);
         return ISAM_ERROR;
     }
@@ -140,12 +147,13 @@ ISAM_ErrorCode ISAM_OpenIndexFile(const char *IndexFileName, int *IndexFileDesc)
 	memcpy(metadata, mdata, sizeof(ISAM_info));
   	if (strcmp(metadata->filetype, "ISAM_file") != 0){
         BF_Block_Destroy(&first);
-		BF_CloseFile(*fileDesc);
+		BF_CloseFile(*IndexFileDesc);
         free(metadata);
+        snprintf(isamLastError,sizeof(isamLastError),"Wronf file type");
 		return ISAM_ERROR;
 	}
     //Add file to the open index array
-    openIndexFiles[*fileDesc] = first;
+    openIsamFiles[*IndexFileDesc] = first;
 	openCount++;
     free(metadata);
     return ISAM_OK;
@@ -159,6 +167,7 @@ ISAM_ErrorCode  ISAM_InsertEntry(int IndexFileDesc, void *entryValue, void *entr
     ISAM_info *info = (ISAM_info *)BF_Block_GetData(mdata);
     
     if(info->Sorted){
+        snprintf(isamLastError,sizeof(isamLastError),"Cannot insert into an already sorted index");
         return ISAM_ERROR;
     }
 
@@ -168,6 +177,7 @@ ISAM_ErrorCode  ISAM_InsertEntry(int IndexFileDesc, void *entryValue, void *entr
     int blocks_num = 0;
     if (BF_GetBlockCounter(IndexFileDesc, &blocks_num) != BF_OK) {
         BF_Block_Destroy(&target_block);
+        snprintf(isamLastError,sizeof(isamLastError),"Block counter could not be retrieved");
         return ISAM_ERROR;
     }
 
@@ -176,7 +186,7 @@ ISAM_ErrorCode  ISAM_InsertEntry(int IndexFileDesc, void *entryValue, void *entr
     int entry_size = info->attrlen + sizeof(int);
 
     if(blocks_num == 1){
-        CALL_BF(BF_AllocateBlock(fileDesc, target_block));
+        CALL_BF(BF_AllocateBlock(IndexFileDesc, target_block));
         records_in_block = 0;
         is_new_block = 1;
     }else{
@@ -186,7 +196,7 @@ ISAM_ErrorCode  ISAM_InsertEntry(int IndexFileDesc, void *entryValue, void *entr
 
         if(records_in_block >= info->entries_per_block){
             CALL_BF(BF_UnpinBlock(target_block));
-            CALL_BF(BF_AllocateBlock(fileDesc,target_block));
+            CALL_BF(BF_AllocateBlock(IndexFileDesc,target_block));
             records_in_block = 0;
             is_new_block = 1;
         }
@@ -243,8 +253,8 @@ Note that this works and doesn't oveflow into the adjacent entries or outside of
 by using the attrlen field defined in ISAM_info.
 */
 char* get_entry(char** data, int pos, int size, int entries_per_block){
-    int blockIndex = pos / entriesPerBlock;
-    int entryIndex = pos % entriesPerBlock;
+    int blockIndex = pos / entries_per_block;
+    int entryIndex = pos % entries_per_block;
 
     return data[blockIndex] + entryIndex * size;
 }
@@ -313,10 +323,10 @@ ISAM_ErrorCode createSortedRuns(int fileDesc, ISAM_info *metadata, Run **result,
         }
         free(blocks);
         // Create the temporary run file.
-        snprintf(runs[r].filename, sizeof(runs[r].filename),"%s_run_%d", metadata->filename, r);
-        if (BF_CreateFile(runs[r].filename) != BF_OK)
+        snprintf(runs[r].name, sizeof(runs[r].name),"%s_run_%d", metadata->fileName, r);
+        if (BF_CreateFile(runs[r].name) != BF_OK)
             return ISAM_ERROR;
-        if (BF_OpenFile(runs[r].filename, &runs[r].fileDesc) != BF_OK)
+        if (BF_OpenFile(runs[r].name, &runs[r].filedesc) != BF_OK)
             return ISAM_ERROR;
         runs[r].entries = groupEntries;
         runs[r].blocks = (groupEntries + metadata->entries_per_block - 1) / metadata->entries_per_block;
@@ -325,7 +335,7 @@ ISAM_ErrorCode createSortedRuns(int fileDesc, ISAM_info *metadata, Run **result,
         BF_Block_Init(&outputBlock);
         int outputPos = 0;
         int copied = 0;
-        if (BF_AllocateBlock(runs[r].fileDesc, outputBlock) != BF_OK)
+        if (BF_AllocateBlock(runs[r].filedesc, outputBlock) != BF_OK)
             return ISAM_ERROR;
         char* outputData = BF_Block_GetData(outputBlock);
         while (copied < groupEntries) {
@@ -340,7 +350,7 @@ ISAM_ErrorCode createSortedRuns(int fileDesc, ISAM_info *metadata, Run **result,
                 BF_UnpinBlock(outputBlock);
                 BF_Block_Destroy(&outputBlock);
                 BF_Block_Init(&outputBlock);
-                if (BF_AllocateBlock(runs[r].fileDesc, outputBlock) != BF_OK)
+                if (BF_AllocateBlock(runs[r].filedesc, outputBlock) != BF_OK)
                     return ISAM_ERROR;
                 outputData = BF_Block_GetData(outputBlock);
                 outputPos = 0;
@@ -369,21 +379,21 @@ ISAM_ErrorCode mergeRuns(Run *runs, int count, ISAM_info *metadata, Run *result,
     // Open the first input block of each run.
     for (int i = 0; i < count; i++) {
         BF_Block_Init(&inputBlocks[i]);
-        if (BF_GetBlock(runs[i].fileDesc, 0, inputBlocks[i]) != BF_OK)
+        if (BF_GetBlock(runs[i].filedesc, 0, inputBlocks[i]) != BF_OK)
             return ISAM_ERROR;
         inputData[i] = BF_Block_GetData(inputBlocks[i]);
     }
     // Create output run.
-    snprintf(result->filename, sizeof(result->filename),"%s.merged.%d.%d",metadata->filename, pass, group);
-    if (BF_CreateFile(result->filename) != BF_OK)
+    snprintf(result->name, sizeof(result->name),"%s.merged.%d.%d",metadata->fileName, pass, group);
+    if (BF_CreateFile(result->name) != BF_OK)
         return ISAM_ERROR;
-    if (BF_OpenFile(result->filename, &result->fileDesc) != BF_OK)
+    if (BF_OpenFile(result->name, &result->name) != BF_OK)
         return ISAM_ERROR;
     result->entries = totalEntries;
     result->blocks = (totalEntries + metadata->entries_per_block - 1) / metadata->entries_per_block;
     BF_Block* outputBlock;
     BF_Block_Init(&outputBlock);
-    if (BF_AllocateBlock(result->fileDesc, outputBlock) != BF_OK)
+    if (BF_AllocateBlock(result->filedesc, outputBlock) != BF_OK)
         return ISAM_ERROR;
     char* outputData = BF_Block_GetData(outputBlock);
     int outputPos = 0;
@@ -421,7 +431,7 @@ ISAM_ErrorCode mergeRuns(Run *runs, int count, ISAM_info *metadata, Run *result,
             BF_UnpinBlock(outputBlock);
             BF_Block_Destroy(&outputBlock);
             BF_Block_Init(&outputBlock);
-            if (BF_AllocateBlock(result->fileDesc, outputBlock) != BF_OK)
+            if (BF_AllocateBlock(result->filedesc, outputBlock) != BF_OK)
                 return ISAM_ERROR;
             outputData = BF_Block_GetData(outputBlock);
             outputPos = 0;
@@ -432,7 +442,7 @@ ISAM_ErrorCode mergeRuns(Run *runs, int count, ISAM_info *metadata, Run *result,
             BF_Block_Destroy(&inputBlocks[smallest]);
             BF_Block_Init(&inputBlocks[smallest]);
             int nextBlock = pos[smallest] / metadata->entries_per_block;
-            if (BF_GetBlock(runs[smallest].fileDesc, nextBlock, inputBlocks[smallest]) != BF_OK)
+            if (BF_GetBlock(runs[smallest].filedesc, nextBlock, inputBlocks[smallest]) != BF_OK)
                 return ISAM_ERROR;
             inputData[smallest] = BF_Block_GetData(inputBlocks[smallest]);
         }
@@ -461,7 +471,7 @@ ISAM_ErrorCode copyRunToOriginal(int fileDesc, Run *run, ISAM_info *metadata) {
     BF_Block_Init(&inputBlock);
     BF_Block_Init(&outputBlock);
     int copied = 0;
-    if (BF_GetBlock(run->fileDesc, 0, inputBlock) != BF_OK) return ISAM_ERROR;
+    if (BF_GetBlock(run->filedesc, 0, inputBlock) != BF_OK) return ISAM_ERROR;
     if (BF_GetBlock(fileDesc, 1, outputBlock) != BF_OK) return ISAM_ERROR;
     char* inputData = BF_Block_GetData(inputBlock);
     char* outputData = BF_Block_GetData(outputBlock);
@@ -488,7 +498,7 @@ ISAM_ErrorCode copyRunToOriginal(int fileDesc, Run *run, ISAM_info *metadata) {
             BF_Block_Destroy(&inputBlock);
             BF_Block_Init(&inputBlock);
             int nextRunBlock = copied / metadata->entries_per_block;
-            if (BF_GetBlock(run->fileDesc, nextRunBlock, inputBlock) != BF_OK)
+            if (BF_GetBlock(run->filedesc, nextRunBlock, inputBlock) != BF_OK)
                 return ISAM_ERROR;
             inputData = BF_Block_GetData(inputBlock);
         }
@@ -503,11 +513,11 @@ ISAM_ErrorCode copyRunToOriginal(int fileDesc, Run *run, ISAM_info *metadata) {
 
 ISAM_ErrorCode ISAM_SortAscending(int IndexFileDesc){
     //Sanity checks
-    if (!openIndexFiles[IndexFileDesc]){
+    if (!openIsamFiles[IndexFileDesc]){
         return ISAM_ERROR;
     }
     ISAM_info* metadata = malloc(sizeof(ISAM_info));
-    char* data = BF_Block_GetData(openIndexFiles[IndexFileDesc]);
+    char* data = BF_Block_GetData(openIsamFiles[IndexFileDesc]);
     memcpy(metadata, data, sizeof(ISAM_info));
     if (strcmp(metadata->filetype, "ISAM_file") != 0){
         free(metadata);
@@ -528,7 +538,7 @@ ISAM_ErrorCode ISAM_SortAscending(int IndexFileDesc){
         BF_Block** blocks = malloc(metadata->datablocks*sizeof(BF_Block*));
         //Get all blocks and their data
         for (int i = 0; i < metadata->datablocks; i++){
-            blocks[i] = BF_Block_Init(&block[i]);
+            BF_Block_Init(&blocks[i]);
             CALL_BF(BF_GetBlock(IndexFileDesc, i + 1, blocks[i]));
             data[i] = BF_Block_GetData(blocks[i]);
         }
@@ -580,7 +590,7 @@ ISAM_ErrorCode ISAM_SortAscending(int IndexFileDesc){
         while(runcount > 1){
             int maxgroup = B - 1;
             int newcount = 0;
-            int newcap = (runCount + maxGroup - 1) / maxGroup;
+            int newcap = (runcount + maxgroup - 1) / maxgroup;
             Run* newruns = calloc(newcap, sizeof(Run));
             if(!newruns){
                 free(metadata);
@@ -597,8 +607,8 @@ ISAM_ErrorCode ISAM_SortAscending(int IndexFileDesc){
                     }
                     newruns[newcount++] = merged;
                     for (int j = 0; j < groupsize; j++){
-                        BF_CloseFile(runs[i+j]->fileDesc);
-                        BF_DestroyFile(runs[i+j]->filename);
+                        BF_CloseFile(runs[i+j].filedesc);
+                        BF_DestroyFile(runs[i+j].name);
                     }
                 }    
             }
@@ -611,43 +621,216 @@ ISAM_ErrorCode ISAM_SortAscending(int IndexFileDesc){
             free(metadata);
             return ISAM_ERROR;
         }
-        BF_CloseFile(runs[0]->fileDesc);
-        BF_DestroyFile(runs[0]->filename);
+        BF_CloseFile(runs[0].filedesc);
+        BF_DestroyFile(runs[0].name);
         free(runs);
     }
     //Need to construct the second level now 
     int entries_per_block = BF_BLOCK_SIZE / entry_size;
-    int block_count = (metadata->datablocks + entries_per_block - 1) / entries_per_block
+    int block_count = (metadata->datablocks + entries_per_block - 1) / entries_per_block;
     int Blockid;
     int entry_count = 0;
     BF_Block* dataBlock;
     BF_Block* dirBlock;
-    BF_Block_Init(&directoryBlock);
+    BF_Block_Init(&dirBlock);
     for (int blockID = 1; blockID <= metadata->datablocks; blockID++){
         BF_Block_Init(&dataBlock);
-        if (BF_GetBlock(fileDesc, blockID, dataBlock) != BF_OK) return ISAM_ERROR;
+        if (BF_GetBlock(IndexFileDesc, blockID, dataBlock) != BF_OK) return ISAM_ERROR;
         char* data = BF_Block_GetData(dataBlock);
         if (entry_count % entries_per_block == 0){
-            if (BF_AllocateBlock(fileDesc, directoryBlock) != BF_OK) return ISAM_ERROR;
-            Blockid = BF_GetBlockCounter(fileDesc) - 1;
+            if (BF_AllocateBlock(IndexFileDesc, dirBlock) != BF_OK) return ISAM_ERROR;
+            int blockCount;
+            if (BF_GetBlockCounter(IndexFileDesc, &blockCount) != BF_OK) return ISAM_ERROR;
+            Blockid = blockCount - 1;
         }
-        char* directoryData = BF_Block_GetData(directoryBlock);
+        char* directoryData = BF_Block_GetData(dirBlock);
         int pos = (entry_count % entries_per_block)* entry_size;
         memcpy(directoryData + pos, data, metadata->attrlen);
         memcpy(directoryData + pos + metadata->attrlen, &blockID, sizeof(int));
-        BF_Block_SetDirty(directoryBlock);
+        BF_Block_SetDirty(dirBlock);
         entry_count++;
         if (BF_UnpinBlock(dataBlock) != BF_OK) return ISAM_ERROR;
         BF_Block_Destroy(&dataBlock);
     }
-    BF_UnpinBlock(directoryBlock);
+    BF_UnpinBlock(dirBlock);
     metadata->indexblocks = block_count;
     metadata->firstindexblock = block_count > 0 ? metadata->datablocks + 1 : -1;
     metadata->Sorted = 1;
     
     // Update the pinned metadata block.
-    memcpy(BF_Block_GetData(openIndexFiles[IndexFileDesc]), metadata, sizeof(ISAM_info));
-    BF_Block_SetDirty(openIndexFiles[IndexFileDesc]);
+    memcpy(BF_Block_GetData(openIsamFiles[IndexFileDesc]), metadata, sizeof(ISAM_info));
+    BF_Block_SetDirty(openIsamFiles[IndexFileDesc]);
     free(metadata);
     return ISAM_OK;
+}
+
+
+
+
+
+static int matchesOp(int cmp, int operation) {
+    if (operation == EQUAL) return (cmp == 0);
+    if (operation == LESS_THAN) return (cmp < 0);
+    if (operation == GREATER_THAN) return (cmp > 0);
+    return 0;
+}
+
+static int findStartBlock(int fd, ISAM_info *info, void *value) {
+    if (info->indexblocks <= 0 || info->firstindexblock <= 0) return 1;
+
+    int entry_size = info->attrlen + sizeof(int);
+    int target_1st_block = 1; // Default to the very first data block
+
+    BF_Block *idx_block = NULL;
+    BF_Block_Init(&idx_block);
+
+    // Scan through all 2nd-level index blocks sequentially
+    for (int b = 0; b < info->indexblocks; b++) {
+        int block_id = info->firstindexblock + b;
+        if (BF_GetBlock(fd, block_id, idx_block) != BF_OK) break;
+
+        char *data = BF_Block_GetData(idx_block);
+        // Retrieve local entry count stored at the end of the block
+        int count = *(int *)(data + entry_size * info->entries_per_block);
+
+        for (int i = 0; i < count; i++) {
+            char *key_ptr = data + i * entry_size;
+            int pointed_block;
+            memcpy(&pointed_block, key_ptr + info->attrlen, sizeof(int));
+
+            // Keep updating target block while directory key < search value
+            if (keycmp(key_ptr, value, info) < 0) {
+                target_1st_block = pointed_block;
+            } else {
+                // Directory is sorted, so no subsequent entry can be < value
+                BF_UnpinBlock(idx_block);
+                BF_Block_Destroy(&idx_block);
+                return target_1st_block;
+            }
+        }
+        BF_UnpinBlock(idx_block);
+    }
+
+    BF_Block_Destroy(&idx_block);
+    return target_1st_block;
+}
+
+ISAM_ErrorCode ISAM_GetNextEntry(int IndexFileDesc, void *value, int operation, int *retBlokID) {
+    if (IndexFileDesc >= BF_MAX_OPEN_FILES || openIsamFiles[IndexFileDesc] == NULL) {
+        return ISAM_ERROR;
+    }
+    if (value == NULL || retBlokID == NULL || operation < 1 || operation > 3) {
+        return ISAM_ERROR;
+    }
+
+    ISAM_info *info = (ISAM_info *)BF_Block_GetData(openIsamFiles[IndexFileDesc]);
+
+    // If the index has no entries yet
+    if (info->datablocks == 0 || info->entries == 0) {
+        info->activeScan = 0;
+        return ISAM_EOVAL;
+    }
+
+    // Determine whether to start a new scan or resume the previous one
+    int isNewSearch = 0;
+    if (!info->activeScan || info->lastOp!= operation ||
+        keycmp(info->lastValue, value, info) != 0) {
+        isNewSearch = 1;
+    }
+
+    if (isNewSearch) {
+        info->activeScan = 1;
+        info->lastOp = operation;
+        memset(info->lastValue, 0, sizeof(info->lastValue));
+        memcpy(info->lastValue, value, info->attrlen);
+        info->currEntryIdx = 0;
+
+        // If sorted and searching for EQUAL or GREATER_THAN, jump via 2nd-level index;
+        // otherwise (unsorted index or LESS_THAN), start scanning from Block 1.
+        if (info->Sorted && (operation == EQUAL || operation == GREATER_THAN)) {
+            info->currBlockID = findStartBlockFrom2ndLevel(IndexFileDesc, info, value);
+        } else {
+            info->currBlockID = 1;
+        }
+    }
+
+    // 3. Scan 1st-level index blocks starting from saved cursor (currBlockID, currEntryIdx)
+    int entry_size = info->attrlen + sizeof(int);
+    BF_Block *block = NULL;
+    BF_Block_Init(&block);
+
+    while (info->currBlockID <= info->datablocks) {
+        if (BF_GetBlock(IndexFileDesc, info->currBlockID, block) != BF_OK) {
+            BF_Block_Destroy(&block);
+            return ISAM_ERROR;
+        }
+
+        char *data = BF_Block_GetData(block);
+        int entries_in_block = *(int *)(data + entry_size * info->entries_per_block);
+
+        for (int i = info->currEntryIdx; i < entries_in_block; i++) {
+            char *entry_key = data + i * entry_size;
+            int cmp = keycmp(entry_key, value, info);
+
+            // Early-exit optimization on sorted indexes:
+            // - For EQUAL: stop as soon as entry_key > value
+            // - For LESS_THAN: stop as soon as entry_key >= value
+            if (info->Sorted) {
+                if ((operation == EQUAL && cmp > 0) || (operation == LESS_THAN && cmp >= 0)) {
+                    BF_UnpinBlock(block);
+                    BF_Block_Destroy(&block);
+                    info->activeScan = 0;
+                    BF_Block_SetDirty(openIsamFiles[IndexFileDesc]);
+                    return ISAM_EOVAL;
+                }
+            }
+
+            // 4. Match found: extract data blockID, advance cursor for next call, and return
+            if (matchesOp(cmp, operation)) {
+                memcpy(retBlokID, entry_key + info->attrlen, sizeof(int));
+
+                // Advance cursor to the next entry (or the start of the next block)
+                if (i + 1 < entries_in_block) {
+                    info->currEntryIdx = i + 1;
+                } else {
+                    info->currBlockID++;
+                    info->currEntryIdx = 0;
+                }
+
+                // Unpin data block (never dirty since GetNextEntry is read-only)
+                BF_UnpinBlock(block);
+                BF_Block_Destroy(&block);
+                // Mark Block 0 dirty because iterator cursor fields were updated
+                BF_Block_SetDirty(openIsamFiles[IndexFileDesc]);
+                return ISAM_OK;
+            }
+        }
+
+        // Finished scanning current block with no more matches; move to next block
+        BF_UnpinBlock(block);
+        info->currBlockID++;
+        info->currEntryIdx = 0;
+    }
+
+    // 5. Reached the end of all 1st-level blocks without finding another match
+    BF_Block_Destroy(&block);
+    info->activeScan = 0;
+    BF_Block_SetDirty(openIsamFiles[IndexFileDesc]);
+    return ISAM_EOVAL;
+}
+
+void ISAM_PrintError(char *ErrorString) {
+    if (ErrorString != NULL && ErrorString[0] != '\0') {
+        fprintf(stderr, "%s: %s\n", ErrorString, isamLastError);
+    } else {
+        fprintf(stderr, "%s\n", isamLastError);
+    }
+}
+
+void ISAM_Close() {
+    for (int i = 0; i < BF_MAX_OPEN_FILES; i++) {
+        if (openIsamFiles[i] != NULL) {
+            ISAM_CloseIndexFile(i);
+        }
+    }
 }

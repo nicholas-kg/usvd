@@ -5,6 +5,10 @@
 
 #define ISAM_BUFFERS_FOR_SORTING 50 //This can be any number in range [3,200]
 
+#define EQUAL 1
+#define LESS_THAN 2
+#define GREATER_THAN 3
+
 typedef enum{ 
     ISAM_OK, 
     ISAM_ERROR,
@@ -12,7 +16,7 @@ typedef enum{
     ISAM_EOF,
     ISAM_EOPEN,//File is already open
     ISAM_ENOFILE,//File doesn't exist
-    ISAM_ETYPE//File open is not isam file 
+    ISAM_ETYPE,//File open is not isam file 
     ISAM_ENOMEM//memory allocation failed
 } ISAM_ErrorCode ;
 
@@ -30,8 +34,13 @@ typedef struct{
     int indexblocks;// # of Second level isam blocks
     int firstindexblock;//Id of first second level isam block
     int lastBlockID;
-    //Would need metadata for iterator too
-    //Do it as you write iterator
+    
+    int activeScan;
+    int lastOp;
+    char lastValue[32];
+    int currBlockID;
+    int currEntryIdx;
+
 } ISAM_info;
 
 typedef struct{
