@@ -115,4 +115,5 @@ void ISAM_PrintError(char *ErrorString);
 υιοθετηθεί στο άνοιγμα του αρχείου-δεικτοδότησης και δεν χρειάζονται πια.
 */
 void ISAM_Close();
+
 #endif
