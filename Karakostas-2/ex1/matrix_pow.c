@@ -8,7 +8,6 @@
 
 void matrix_mult(int N, double** first, double** second, double** result);
 void matrix_pow(double** A, double** out, int pow, int N);
-void parallel_mult(double** A, double** B, double** C);
 void parallel_pow(double** A, double** out, int N, int pow, pthread_t* threads, int thread_count);
 
 int main(int argc, char** argv){
@@ -187,17 +186,6 @@ void matrix_pow(double** A, double** out, int pow, int N){
     }
 }
 
-void* parallel_mult(double** A, double** B, double** C, int N){
-    #pragma omp parallel for num_threads(thread_count)
-    for(i = 0; i < N; i++){
-        for(j = 0; j < N; j++){
-            C[i][j] = 0;
-        }
-        for(k = 0; k < N; k++){
-            C[i][j] += A[i][k] * B[k][j];
-        }
-    }
-}
 
 void parallel_pow(double** A, double** out, int N, int pow, pthread_t* threads, int thread_count){
     if (pow <= 0){
@@ -230,21 +218,54 @@ void parallel_pow(double** A, double** out, int N, int pow, pthread_t* threads, 
             res[i][j] = (i==j) ? 1 : 0;
         }
     }
-
-    while (pow > 0){
-        if(pow % 2){
-            parallel_mult(res,base,tmp,N);
-            double** temp = res;
-            res = tmp;
-            tmp = temp;
-        }else{
-            parallel_mult(base,base,tmp);
-            double** temp = base;
-            base = tmp;
-            tmp = temp;
+    int has_result = 0;
+    #pragma omp parallel num_threads(num_threads) \
+    shared(res, base, temp, p, odd, square, has_result, N)
+    while (p > 0) {
+        #pragma omp single
+        {
+            odd = (p % 2 == 1);
+            square = (p > 1);
+        }
+        if (odd) {
+            #pragma omp for
+            for (int i = 0; i < N; i++) {
+                for (int k = 0; k < N; k++) {
+                    for (int j = 0; j < N; j++) {
+                        if (base[k][j] != 0.0)
+                            temp[i][j] += res[i][k] * base[k][j];
+                    }
+                }
+                #pragma omp single
+                {
+                    double (*swap)[N] = res;
+                    res = temp;
+                    temp = swap;
+                }
+            }
+        }
+        if (square) {
+            #pragma omp for
+            for (int i = 0; i < N; i++) {
+                for (int k = 0; k < N; k++) {
+                    for (int j = 0; j < N; j++) {
+                        if (base[k][j] != 0.0)
+                            temp[i][j] += base[i][k] * base[k][j];
+                    }
+                }
+            }
+            #pragma omp single
+            {
+                double (*swap)[N] = base;
+                base = temp;
+                temp = swap;
+            }
+        }
+        #pragma omp single
+        {
+            p /= 2;
         }
     }
-
     for (int i = 0; i < N; i++){
         for (int j = 0; j < N; j++){
             out[i][j] = res[i][j];
