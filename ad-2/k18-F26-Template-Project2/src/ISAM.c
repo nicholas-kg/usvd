@@ -567,7 +567,7 @@ ISAM_ErrorCode ISAM_SortAscending(int IndexFileDesc){
         return ISAM_EOF;
     }
     //If available blocks are more or the same as 
-    //the blocks in the file just sort the whole file in main mem
+    //the blocks in the file just sort the       whole file in main mem
     //Else sort externally
     int entry_size = metadata->attrlen + sizeof(int);
     if(metadata->datablocks <= ISAM_BUFFERS_FOR_SORTING){
