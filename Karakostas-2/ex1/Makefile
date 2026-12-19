@@ -1,13 +1,17 @@
 CC = gcc
 CFLAGS = -Wall -O2 -fopenmp
-TARGET = matrix_pow
-SRC = matrix_pow.c
+LDFLAGS = -lm
+TARGETS = matrix_pow trig_pow
+SRC = matrix_pow.c trig_pow.c
 
-.PHONY: all clean
+.PHONY: all run plot clean
 
-all: $(TARGET)
+all: $(TARGETS)
 
-$(TARGET) : $(SRC)
-	$(CC) $(CFLAGS) $(SRC) -o $(TARGET)
+matrix_pow: matrix_pow.c
+	$(CC) $(CFLAGS) matrix_pow.c -o matrix_pow $(LDFLAGS)
+trig_pow: trig_pow.c
+	$(CC) $(CFLAGS) trig_pow.c -o trig_pow $(LDFLAGS)
+
 clean:
-	rm -f $(TARGET)
+	rm -f $(TARGETS) *.png *.csv && rm -rf graphs
