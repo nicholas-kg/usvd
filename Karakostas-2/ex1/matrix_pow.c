@@ -47,7 +47,7 @@ int main(int argc, char** argv){
             return 1;    
         }
         for (int j = 0; j < N; j++){
-            A[i][j] = (double)rand() / RAND_MAX;
+            A[i][j] = ((double)rand() / RAND_MAX) / N;
         }
     }
     clock_gettime(CLOCK_MONOTONIC, &end);

@@ -9,6 +9,7 @@
 //This time however it is slightly optimized to avoid redundant calculations
 //for triangluar matrices.
 
+double** trig_create(int size);
 void trig_mult(int N, double** first, double** second, double** result); 
 void trig_pow(double** A, double** out, int pow, int N);
 void trig_parallel(double** A, double** out, int N, int pow, int thread_count);
@@ -24,22 +25,22 @@ int main(int argc, char** argv){
     int N = atoi(argv[1]);
     int p = atoi(argv[2]);
     int thread_count = atoi(argv[3]);
-
     clock_gettime(CLOCK_MONOTONIC, &start);
-    double** A = malloc(N*sizeof(double*));
     double** out = malloc(N*sizeof(double*));
     double** outp = malloc(N*sizeof(double*));
-    if (!A || !out){
+    if (!out){
         fprintf(stderr, "Error during matrix allocation\n");
         return 1;
     }
+
     //Complete allocation and initialize the matrix to store normalized 
     //values in range [0,1]
+    double** A = trig_create(N);
+
     for (int i = 0; i < N; i++){
-        A[i] = malloc(N*sizeof(double));
         out[i] = malloc(N*sizeof(double));
         outp[i] = malloc(N*sizeof(double));
-        if (!A[i] || !out[i]){
+        if (!out[i]){
             fprintf(stderr, "Error during matrix allocation\n");
             if (A[i]) free(A);
             if (out[i]) free(out);
@@ -48,11 +49,6 @@ int main(int argc, char** argv){
             free(out);
             free(outp);
             return 1;    
-        }
-        //Upper triangular matrix 
-        for (int j = 0; j < N; j++){
-            if (j >= i) A[i][j] = (double)rand() / RAND_MAX;
-            else A[i][j] = 0.0;
         }
     }
     clock_gettime(CLOCK_MONOTONIC, &end);
@@ -91,75 +87,73 @@ int main(int argc, char** argv){
     }
     free(A);
     free(outp);
+    free(out);
     return 0;
 }
 
-void trig_mult(int N, double** first, double** second, double** result){
-    for (int i = 0; i < N; i++)
-        for (int j = 0; j < N; j++)
-            result[i][j] = 0.0;
-    //Optimized loop to skip 0 elements
+double** trig_create(int size){
+    double** A = calloc(size, sizeof(double*));
+    if(!A){
+        fprintf(stderr, "Memory allocation failed\n");
+        exit(1);
+    }
+    for (int i = 0; i < size; i++) {
+        A[i] = malloc((size - i) * sizeof(double));
+        if (!A[i]) {
+            for (int j = 0; j < size; j++)
+                free(A[j]);
+            free(A);
+            exit(1);
+        }
+        for (int j = 0; j < size - i; j++)
+            A[i][j] = ((double)rand() / RAND_MAX) / size;
+    }
+    return A;
+}
+
+void trig_mult(int N, double** first, double** second, double** result) {
     for (int i = 0; i < N; i++) {
-        for (int k = 0; k < N; k++) {
-            if (first[i][k] == 0.0)
-                continue;
-            for (int j = 0; j < N; j++) {
-                if (second[k][j] != 0.0)
-                    result[i][j] += first[i][k] * second[k][j];
+        for (int j = i; j < N; j++) {
+            double sum = 0.0;
+            for (int k = i; k <= j; k++) {
+                sum += first[i][k-i] * second[k][j-k];
             }
+            result[i][j-i] = sum;
         }
     }
 }
 
 void trig_pow(double** A, double** out, int pow, int N){
     //Allocation and sanity checks
-    double** res = malloc(N*sizeof(double*));
-    double** tmp = malloc(N*sizeof(double*));
-    double** base = malloc(N*sizeof(double*));
-    if (!res || !tmp || !base){
-        if(res) free(res);
-        if(base) free(base);
-        if(tmp) free(tmp);
-    }
-    for (int i = 0; i < N; i++){
-        res[i] = malloc(N * sizeof(double));
-        tmp[i] = malloc(N * sizeof(double));
-        base[i] = malloc(N * sizeof(double));
-        if (!res[i] || !tmp[i] || !base[i]){
-            if (base) {
-            for (int i = 0; i < N; i++) {
-                free(base[i]);
-            }
-            free(base);
-            }
-            if (tmp) {
-                for (int i = 0; i < N; i++) {
-                free(tmp[i]);
-                }
-                free(tmp);
-            }
-            if (res) {
-            for (int i = 0; i < N; i++) {
-                free(res[i]);
-            }
-            free(res);
-            }
+    //We will ignore the values initially allocated through the trig_create function
+    double** res = trig_create(N);
+    double** tmp = trig_create(N);
+    double** base = trig_create(N);
+    if (!res || !tmp || !base) {
+        fprintf(stderr, "Error during matrix allocation\n");
+        for (int i = 0; i < N; i++){
+            free(res[i]);
+            free(base[i]);
+            free(tmp[i]);
         }
+        free(tmp);
+        free(base);
+        free(res);
+        exit(1);
     }
-    //Initialization of res and base
-    for (int i=0; i<N; i++){
-        for (int j=0; j<N; j++){
-            res[i][j] = (i==j) ? 1 : 0;
+    for (int i = 0; i < N; i++) {
+        for (int j = 0; j < N-i; j++) {
+            res[i][j] = (j == 0) ? 1.0 : 0.0;
             base[i][j] = A[i][j];
         }
     }
+    
     bool has_res = false; //logical variable to skip first loop mult since it is IA=A
     while(pow > 0){
         if (pow % 2 == 1) {
             if (!has_res) {
                 for (int i = 0; i < N; i++)
-                    for (int j = 0; j < N; j++)
-                        tmp[i][j] = base[i][j];
+                    memcpy(tmp[i], base[i], (N-i) * sizeof(double));
                 has_res = true;
             }
             else{
@@ -177,9 +171,19 @@ void trig_pow(double** A, double** out, int pow, int N){
         }
         pow /= 2;
     }
-    for (int i = 0; i < N; i++)
-        for (int j = 0; j < N; j++)
-            out[i][j] = res[i][j];
+    for (int i = 0; i < N; i++) {
+        for (int j = 0; j < i; j++)
+            out[i][j] = 0.0;
+        memcpy(&out[i][i], res[i], (N-i) * sizeof(double));
+    }
+    for (int i = 0; i < N; i++){
+            free(res[i]);
+            free(base[i]);
+            free(tmp[i]);
+        }
+    free(tmp);
+    free(base);
+    free(res);
 }
 
 void trig_parallel(double** A, double** out, int N, int pow, int thread_count){
@@ -191,26 +195,25 @@ void trig_parallel(double** A, double** out, int N, int pow, int thread_count){
         fprintf(stderr, "Matrix has to have size > 1\n");
         exit(1);
     }
-    double** res = malloc(N*sizeof(double*));
-    double** tmp = malloc(N*sizeof(double*));
-    if (!res || !tmp){
+    double** res = trig_create(N);
+    double** tmp = trig_create(N);
+    double** base = trig_create(N);
+    if (!res || !tmp || !base) {
         fprintf(stderr, "Error during matrix allocation\n");
-        if (res) free(res);
-        if (tmp) free(tmp);
+        for (int i = 0; i < N; i++){
+            free(res[i]);
+            free(base[i]);
+            free(tmp[i]);
+        }
+        free(tmp);
+        free(base);
+        free(res);
         exit(1);
     }
-    for (int i = 0; i < N; i++){
-        res[i] = malloc(N*sizeof(double));
-        tmp[i] = malloc(N*sizeof(double));
-    }
-    double** base = malloc(N * sizeof(double*));
     for (int i = 0; i < N; i++) {
-        base[i] = malloc(N * sizeof(double));
-        memcpy(base[i], A[i], N * sizeof(double));
-    }
-    for (int i=0; i<N; i++){
-        for (int j=0; j<N; j++){
-            res[i][j] = (i==j) ? 1 : 0;
+        for (int j = 0; j < N-i; j++) {
+            res[i][j] = (j == 0) ? 1.0 : 0.0;
+            base[i][j] = A[i][j];
         }
     }
     //Boolean flag for optimization of the first loop
@@ -223,72 +226,73 @@ void trig_parallel(double** A, double** out, int N, int pow, int thread_count){
     //extra overhead for creating threads at each loop iteration.
     #pragma omp parallel num_threads(thread_count)\
     shared(res, base, tmp, pow, odd, square, N)
-    while (pow > 0){
-        #pragma omp single
-        {
-            odd = (pow % 2 == 1);
-            square = (pow > 1);
-        }
-        if (odd){
-            if (!has_res){
-                #pragma omp for collapse(2)
-                for (int i = 0; i < N; i++)
-                    for (int j = 0; j < N; j++)
-                        tmp[i][j] = base[i][j];
-                #pragma omp single
-                {
-                    has_res = true;
-                    double** temp = res;
-                    res = tmp;
-                    tmp = temp;
-                } 
+    {
+        while (pow > 0){
+            #pragma omp single
+            {
+                odd = (pow % 2 == 1);
+                square = (pow > 1);
             }
-            else{
-                #pragma omp for collapse(2)
-                for (int i = 0; i < N; i++) {
-                    for (int j = 0; j < N; j++) {
-                        double sum = 0.0;//local variable to avoid data races
-                        for (int k = 0; k < N; k++) {
-                            if (res[i][k] != 0.0 && base[k][j] != 0.0)
-                                sum += res[i][k] * base[k][j];
+            if (odd){
+                if (!has_res){
+                    #pragma omp for 
+                    for (int i = 0; i < N; i++)
+                        memcpy(tmp[i], base[i], (N-i) * sizeof(double));
+                    #pragma omp single
+                    {
+                        has_res = true;
+                        double** temp = res;
+                        res = tmp;
+                        tmp = temp;
+                    } 
+                }
+                else{
+                    #pragma omp for schedule(static)
+                    for (int i = 0; i < N; i++) {
+                        for (int j = i; j < N; j++) {
+                            double sum = 0.0;
+                            for (int k = i; k <= j; k++) {
+                                sum += res[i][k-i] * base[k][j-k];
+                            }
+                            tmp[i][j-i] = sum;
                         }
-                        tmp[i][j] = sum;
                     }
+                    #pragma omp single
+                    {
+                        double** temp = res;
+                        res = tmp;
+                        tmp = temp;
+                    }
+                }
+            }
+            if (square){
+                #pragma omp for schedule(static)
+                for (int i = 0; i < N; i++) {
+                    for (int j = i; j < N; j++) {
+                            double sum = 0.0;
+                            for (int k = i; k <= j; k++) {
+                                sum += base[i][k-i] * base[k][j-k];
+                            }
+                            tmp[i][j-i] = sum;
+                        }
                 }
                 #pragma omp single
                 {
-                    double** temp = res;
-                    res = tmp;
+                    double** temp = base;
+                    base = tmp;
                     tmp = temp;
-                }
-            }
-        }
-        if (square){
-            #pragma omp for collapse(2)
-            for (int i = 0; i < N; i++) {
-                for (int j = 0; j < N; j++) {
-                    double sum = 0.0;//local var again for data race protection
-                    for (int k = 0; k < N; k++) {
-                        if (base[i][k] != 0.0 && base[k][j] != 0.0)
-                            sum += base[i][k] * base[k][j];
-                    }
-                    tmp[i][j] = sum;
                 }
             }
             #pragma omp single
             {
-                double** temp = base;
-                base = tmp;
-                tmp = temp;
+                pow /= 2;
             }
-        }
-        #pragma omp single
-        {
-            pow /= 2;
         }
     }
     for (int i = 0; i < N; i++) {
-        memcpy(out[i], res[i], N * sizeof(double));
+        for (int j = 0; j < i; j++)
+            out[i][j] = 0.0;
+        memcpy(&out[i][i], res[i], (N-i) * sizeof(double));
     }
     for (int i = 0; i < N; i++){
         free(tmp[i]);

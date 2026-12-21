@@ -109,4 +109,4 @@ for program in programs:
         plt.savefig(f"graphs/{program}_speedup_N{N}.png")
         plt.close()
 
-print("Graphs generated successfully in the graphs/ directory.")
+print("Graphs generated and can be found in graphs/")

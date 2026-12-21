@@ -8,8 +8,8 @@ make
 # Benchmark configuration
 RUNS=5
 
-SIZES=(50 128 256 512)
-POWERS=(64 96 120)
+SIZES=(256 512 1024)
+POWERS=(64 96 128)
 THREADS=(2 4 8)
 
 PROGRAMS=(matrix_pow trig_pow)
