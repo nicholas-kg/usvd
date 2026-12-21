@@ -1,14 +1,14 @@
 CC = gcc
-CFLAGS = -Wall -O2 -fopenmp
+CFLAGS = -O3 -Wall -Wextra -fopenmp
 LDFLAGS = -lm
 TARGET = sparse
-SRC = sparse.c
-
-.PHONY: all clean
 
 all: $(TARGET)
 
-$(TARGET) : $(SRC)
-	$(CC) $(CFLAGS) $(SRC) -o $(TARGET) $(LDFLAGS)
+$(TARGET): sparse.c
+	$(CC) $(CFLAGS) -o $(TARGET) sparse.c $(LDFLAGS)
+
 clean:
-	rm -f $(TARGET)
+	rm -f $(TARGET) results.csv *.png
+
+.PHONY: all clean
