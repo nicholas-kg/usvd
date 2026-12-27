@@ -43,7 +43,7 @@ static const char* CatFileNames[CatFiles] = {
 
 CAT_ErrorCode CAT_GetTableInfo(const char *relName, RelCatEntry *outRel){
     if (!relName) return CAT_EARGS;
-    if (!catfiledesc[1]){
+    if (!catfiledesc[0]){
         BF_OpenFile(CatFileNames[REL], &catfiledesc[0]);
     }
     int blocks;
@@ -51,12 +51,13 @@ CAT_ErrorCode CAT_GetTableInfo(const char *relName, RelCatEntry *outRel){
     //Scan all entries in each block 
     for (int i = 0; i < blocks; i++){
         BF_Block* block;
+        BF_Block_Init(&block);
         BF_GetBlock(catfiledesc[0], i, block);
         char* data = BF_BlockGetData(block);
         int entries;
         memcpy(&entries, data, sizeof(int));
         for (int j = 0; j < entries; j++){
-            int pos = data+4+j*sizeof(RelCatEntry);//data+counter+index
+            char* pos = data+4+j*sizeof(RelCatEntry);//data+counter+index
             RelCatEntry* entry = malloc(sizeof(RelCatEntry));
             if (!entry){
                 BF_UnpinBlock(block);
@@ -65,7 +66,7 @@ CAT_ErrorCode CAT_GetTableInfo(const char *relName, RelCatEntry *outRel){
             }
             memcpy(entry, pos, sizeof(RelCatEntry));
             if (strcmp(entry->relName, relName) == 0){
-                *outRel = entry;
+                *outRel = *entry;
                 free(entry);
                 BF_UnpinBlock(block);
                 BF_Block_Destroy(block);
@@ -81,12 +82,10 @@ CAT_ErrorCode CAT_GetTableInfo(const char *relName, RelCatEntry *outRel){
 
 //Helper to use in qsort for attributes based on attribute Position
 int compare(const void* a, const void* b){
-    return (*(AttrCatEntry*)a->attrPos - *(AttrCatEntry*)b->attrPos);
-    if (!catfiledesc[1]){
-        BF_OpenFile(CatFileNames[REL], &catfiledesc[1]);
-    }
-    int blocks;
-    BF_GetBlockCounter(catfiledesc[1], &blocks);
+    const AttrCatEntry *attr1 = a;
+    const AttrCatEntry *attr2 = b;
+
+    return attr1->attrPos - attr2->attrPos;
 }
 
 //The function will resize the outAttrs array so caller should not stress much 
@@ -95,14 +94,18 @@ CAT_ErrorCode CAT_GetTableSchema(const char *relName, AttrCatEntry *outAttrs, in
     if (!relName || !outAttrs) return CAT_EARGS;
     int found = 0;//Boolean flag to determine if a result is found
     *outCount = 0;
+    if (!catfiledesc[1]){
+        BF_OpenFile(CatFileNames[Attr], &catfiledesc[1]);
+    }
     for (int i = 0; i < blocks; i++){
         BF_Block* block;
+        BF_Block_Init(&block);
         BF_GetBlock(catfiledesc[1], i, block);
         char* data = BF_BlockGetData(block);
         int entries;
         memcpy(&entries, data, sizeof(int));
         for (int j = 0; j < entries; j++){
-            int pos = data+4+j*sizeof(AttrCatEntry);//data+counter+index
+            char* pos = data+4+j*sizeof(AttrCatEntry);//data+counter+index
             AttrCatEntry* entry = malloc(sizeof(AttrCatEntry));
             if (!entry){
                 BF_UnpinBlock(block);
@@ -112,7 +115,7 @@ CAT_ErrorCode CAT_GetTableSchema(const char *relName, AttrCatEntry *outAttrs, in
             memcpy(entry, pos, sizeof(AttrCatEntry));
             if (strcmp(entry->relName, relName) == 0){
                 outAttrs[*outCount] = *entry;
-                *outCount++;
+                (*outCount)++;
                 found = 1;
             }
             free(entry);
@@ -134,7 +137,21 @@ CAT_ErrorCode CAT_GetTableSchema(const char *relName, AttrCatEntry *outAttrs, in
 //This assumes that the GetTableSchema works
 CAT_ErrorCode CAT_GetAttrInfo(const char *relName, const char *attrName, AttrCatEntry *outAttr){
     if (!relName || !attrName) return CAT_EARGS;
-
+    //We arbitrarilly allocate 5 positions only since its neither 
+    //logical nor possible that a relation has many more attributes
+    AttrCatEntry* relAttrs = malloc(5*sizeof(AttrCatEntry));
+    if (!relAttrs) return CAT_ENOMEM;
+    int attrCount;
+    GetTableSchema(relName, relAttrs, attrCount);
+    for (int i = 0; i < attrCount; i++){
+        if (strcmp(relAttrs[i]->attrName, attrName) == 0){
+            *outAttr = relAttrs[i];
+            free(relAttrs);
+            return CAT_EXISTS;
+        }
+    }
+    free(relAttrs);
+    return CAT_NOTFOUND;
 }
 
 //This is the final function to be implemented after RegisterTable and RegisterIndex
