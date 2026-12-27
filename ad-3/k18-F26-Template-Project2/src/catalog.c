@@ -23,8 +23,10 @@
   }
 
 //For tracking open catalog files
-static int openCount = 0;
-static int catfiledesc[3];
+//0->relations.tabl
+//1->rel-attribute.tabl
+//2->indx.tabl
+static int catfiledesc[3] = NULL;
   
 //Helpers to make the init code cleaner
 typedef enum{
@@ -39,6 +41,105 @@ static const char* CatFileNames[CatFiles] = {
     [indx] = "indx.tabl"
 };
 
+CAT_ErrorCode CAT_GetTableInfo(const char *relName, RelCatEntry *outRel){
+    if (!relName) return CAT_EARGS;
+    if (!catfiledesc[1]){
+        BF_OpenFile(CatFileNames[REL], &catfiledesc[0]);
+    }
+    int blocks;
+    BF_GetBlockCounter(catfiledesc[0], &blocks);
+    //Scan all entries in each block 
+    for (int i = 0; i < blocks; i++){
+        BF_Block* block;
+        BF_GetBlock(catfiledesc[0], i, block);
+        char* data = BF_BlockGetData(block);
+        int entries;
+        memcpy(&entries, data, sizeof(int));
+        for (int j = 0; j < entries; j++){
+            int pos = data+4+j*sizeof(RelCatEntry);//data+counter+index
+            RelCatEntry* entry = malloc(sizeof(RelCatEntry));
+            if (!entry){
+                BF_UnpinBlock(block);
+                BF_Block_Destroy(block);
+                return CAT_ENOMEM;
+            }
+            memcpy(entry, pos, sizeof(RelCatEntry));
+            if (strcmp(entry->relName, relName) == 0){
+                *outRel = entry;
+                free(entry);
+                BF_UnpinBlock(block);
+                BF_Block_Destroy(block);
+                return CAT_OK;
+            }
+            free(entry);
+        }
+        BF_UnpinBlock(block);
+        BF_Block_Destroy(block);
+    }
+    return CAT_NOTFOUND;
+}
+
+//Helper to use in qsort for attributes based on attribute Position
+int compare(const void* a, const void* b){
+    return (*(AttrCatEntry*)a->attrPos - *(AttrCatEntry*)b->attrPos);
+    if (!catfiledesc[1]){
+        BF_OpenFile(CatFileNames[REL], &catfiledesc[1]);
+    }
+    int blocks;
+    BF_GetBlockCounter(catfiledesc[1], &blocks);
+}
+
+//The function will resize the outAttrs array so caller should not stress much 
+//about its allocation
+CAT_ErrorCode CAT_GetTableSchema(const char *relName, AttrCatEntry *outAttrs, int *outCount){
+    if (!relName || !outAttrs) return CAT_EARGS;
+    int found = 0;//Boolean flag to determine if a result is found
+    *outCount = 0;
+    for (int i = 0; i < blocks; i++){
+        BF_Block* block;
+        BF_GetBlock(catfiledesc[1], i, block);
+        char* data = BF_BlockGetData(block);
+        int entries;
+        memcpy(&entries, data, sizeof(int));
+        for (int j = 0; j < entries; j++){
+            int pos = data+4+j*sizeof(AttrCatEntry);//data+counter+index
+            AttrCatEntry* entry = malloc(sizeof(AttrCatEntry));
+            if (!entry){
+                BF_UnpinBlock(block);
+                BF_Block_Destroy(block);
+                return CAT_ENOMEM;
+            }
+            memcpy(entry, pos, sizeof(AttrCatEntry));
+            if (strcmp(entry->relName, relName) == 0){
+                outAttrs[*outCount] = *entry;
+                *outCount++;
+                found = 1;
+            }
+            free(entry);
+        }
+        BF_UnpinBlock(block);
+        BF_Block_Destroy(block);
+    }
+    //Found data for the Schema of requested relation
+    if (found){
+        //resize the outAttrs array
+        outAttrs = realloc(outAttrs, *outCount*sizeof(AttrCatEntry));
+        //Sort results
+        qsort(outAttrs, *outCount, sizeof(AttrCatEntry), compare);
+        return CAT_OK;
+    }
+    return CAT_NOTFOUND;
+}
+
+//This assumes that the GetTableSchema works
+CAT_ErrorCode CAT_GetAttrInfo(const char *relName, const char *attrName, AttrCatEntry *outAttr){
+    if (!relName || !attrName) return CAT_EARGS;
+
+}
+
+//This is the final function to be implemented after RegisterTable and RegisterIndex
+//During catalog creation we put a counter of entries at the start of each block for
+//each catalog 
 CAT_ErrorCode CAT_init(const char* dbdir) {
     //construct catalog directory
     char catdir[256];
@@ -64,6 +165,6 @@ CAT_ErrorCode CAT_init(const char* dbdir) {
             return CAT_ERROR;
         }
     }
-
+    //Now we need to registr tables and bootstrap the catalog 
     return CAT_OK;
 }  
