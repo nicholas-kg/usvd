@@ -7,7 +7,9 @@ typedef enum {
     CAT_OK, 
     CAT_ERROR, 
     CAT_NOTFOUND, 
-    CAT_EXISTS
+    CAT_EXISTS,
+    CAT_ENOMEM,
+    CAT_EARGS//Wrong or invalid arguments
 } CAT_ErrorCode;
 
 typedef struct {
@@ -17,7 +19,7 @@ typedef struct {
     int recordCount; 
     int blockCount;
     int isOrdered; 
-    char orderedAttr[20];
+    char orderedAttr[20];//if isOrdered = 1
     int indexCount;
 } RelCatEntry;
 
@@ -34,7 +36,7 @@ typedef struct {
     int attrLen; 
     int attrPos; 
     int HasISAM; //boolean flag 
-} AttrCatEntry;
+} AttrCatEntry
 
 typedef struct {
     char indexFileName[256]; 
