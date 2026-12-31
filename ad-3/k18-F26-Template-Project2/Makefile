@@ -28,17 +28,21 @@ TARGETS       := $(BF_TARGET) $(MYISAM_TARGET)
 
 # Object files
 COMMON_OBJS := $(OBJ_DIR)/record.o $(OBJ_DIR)/block_records.o $(OBJ_DIR)/hp_file.o
-ISAM_OBJS   := $(COMMON_OBJS) $(OBJ_DIR)/ISAM.o
+ISAM_OBJS := $(COMMON_OBJS) $(OBJ_DIR)/ISAM.o
+CAT_OBJS  := $(COMMON_OBJS) $(OBJ_DIR)/catalog.o
+TEST_OBJS := $(COMMON_OBJS) $(OBJ_DIR)/ISAM.o \
+             $(OBJ_DIR)/catalog.o $(OBJ_DIR)/driver.o
 BF_OBJS     := $(OBJ_DIR)/record.o $(OBJ_DIR)/block_records.o $(OBJ_DIR)/bf_main.o
-TEST_OBJS   := $(ISAM_OBJS) $(OBJ_DIR)/driver.o
 
 # Κάθε object ξαναμεταγλωττίζεται όταν αλλάξει οποιοδήποτε header
 HEADERS := $(wildcard $(INC_DIR)/*.h)
 
-.PHONY: all isam bf test clean
+.PHONY: all catalog isam bf test clean
 
 # Default: ελέγχει ότι όλα τα .c (μαζί με το ISAM.c) κάνουν compile χωρίς σφάλματα
-all: isam
+all: isam catalog
+
+catalog: $(CAT_OBJS)
 
 isam: $(ISAM_OBJS)
 

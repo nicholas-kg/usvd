@@ -13,7 +13,6 @@ POWERS=(64 96 128)
 THREADS=(2 4 8)
 
 PROGRAMS=(matrix_pow trig_pow)
-
 RAW_FILE="benchmark_raw.csv"
 AVG_FILE="benchmark_averages.csv"
 

@@ -1,5 +1,5 @@
-#ifndef catalog.h
-#define catalog.h 
+#ifndef catalog_h
+#define catalog_h 
 
 #include "record.h"
 
@@ -36,7 +36,7 @@ typedef struct {
     int attrLen; 
     int attrPos; 
     int HasISAM; //boolean flag 
-} AttrCatEntry
+} AttrCatEntry;
 
 typedef struct {
     char indexFileName[256]; 
